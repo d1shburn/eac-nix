@@ -5,7 +5,7 @@ let
   target = "path:${toString cfg.flake}#nixosConfigurations.${cfg.configuration}.config.system.build";
   update = pkgs.writeShellApplication {
     name = "eac-nix-update";
-    runtimeInputs = [ config.nix.package ];
+    runtimeInputs = [ pkgs.coreutils config.nix.package ];
     text = ''
       work=$(mktemp -d)
       trap 'rm -rf -- "$work"' EXIT

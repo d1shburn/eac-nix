@@ -94,6 +94,38 @@ in
     touch "$out"
   '';
   signed-kernel = vendor.kernel;
+  boot-next = pkgs.runCommand "eac-nix-boot-next-check" { nativeBuildInputs = [ pkgs.bash ]; } ''
+    mkdir -p esp/loader/entries esp/EFI/eac-nix
+    printf 'EAC Gaming\n' > esp/loader/entries/eac-nix-gaming.conf
+    printf 'EFI\n' > esp/EFI/eac-nix/systemd-bootx64.efi
+    cat > firmware <<'FIRMWARE'
+    BootOrder: 0004,0005
+    Boot0004* Linux Boot Manager HD(1,GPT,aaaa,0x800,0x800000)/\EFI\systemd\systemd-bootx64.efi
+    Boot0000* NixOS EAC Gaming HD(1,GPT,aaaa,0x800,0x800000)/\EFI\eac-nix\systemd-bootx64.efi
+    Boot0002* Other EAC HD(1,GPT,bbbb,0x800,0x800000)/\EFI\eac-nix\systemd-bootx64.efi
+    FIRMWARE
+    cat > boot-next <<'SCRIPT'
+    esp=esp
+    findmnt() { echo /dev/example; }
+    lsblk() { echo aaaa; }
+    efibootmgr() {
+      if [[ $1 == -v ]]; then
+        cat firmware
+      else
+        printf '%s\n' "$*" >> calls
+      fi
+    }
+    SCRIPT
+    sed '/EUID == 0/d' ${../scripts/boot-next.sh} >> boot-next
+    bash -euo pipefail boot-next
+    test "$(cat calls)" = '--bootnext 0000'
+    printf 'BootNext: 0004\n' >> firmware
+    if bash -euo pipefail boot-next; then
+      exit 1
+    fi
+    test "$(cat calls)" = '--bootnext 0000'
+    touch "$out"
+  '';
   signed-boot = vendor.boot;
   signed-nvidia = vendor.nvidiaModules;
   nvidia-module-tree = nvidia.system.modulesTree;
