@@ -1,9 +1,8 @@
 { pkgs, nixpkgs, vendor }:
 let
-  evaluate = extra: (nixpkgs.lib.nixosSystem {
-    system = pkgs.system;
-    modules = [
-      ../modules
+  evaluate = includeModule: extra: (nixpkgs.lib.nixosSystem {
+    system = pkgs.stdenv.hostPlatform.system;
+    modules = pkgs.lib.optional includeModule ../modules ++ [
       {
         system.stateVersion = "26.11";
         nixpkgs.config.allowUnfree = true;
@@ -13,15 +12,19 @@ let
       extra
     ];
   }).config;
-  disabled = evaluate { };
-  amd = evaluate { programs.eac-nix.enable = true; };
-  nvidia = evaluate {
+  baseline = evaluate false { };
+  disabled = evaluate true { };
+  amd = evaluate true { programs.eac-nix.enable = true; };
+  nvidia = evaluate true {
     programs.eac-nix = { enable = true; nvidia.enable = true; };
+    # Evaluate the opt-in configuration without building proprietary userspace.
+    nixpkgs.config.nvidia.acceptLicense = true;
     hardware.graphics = { enable = true; enable32Bit = true; };
   };
 in
 {
   module =
+    assert disabled.system.build.toplevel.drvPath == baseline.system.build.toplevel.drvPath;
     assert !(disabled.system.build ? eacEspTool);
     assert !(disabled.systemd.sockets ? easyanticheat_eos);
     assert amd.boot.kernelPackages.kernel.modDirVersion == "7.3.7-2-cachyos-eac";
@@ -34,6 +37,7 @@ in
       nvidia.system.build.toplevel.drvPath
     ] true;
     pkgs.runCommand "eac-nix-module-check" { } "touch $out";
+  esp-tool = amd.system.build.eacEspTool;
   signed-kernel = vendor.kernel;
   signed-boot = vendor.boot;
   signed-nvidia = vendor.nvidiaModules;
