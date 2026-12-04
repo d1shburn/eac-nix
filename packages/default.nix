@@ -42,15 +42,14 @@ let
     let fields = lib.splitString "=" line;
     in lib.nameValuePair (builtins.elemAt fields 0) (builtins.elemAt fields 1)
   ) entries);
-  value = option: features.${option} or "n";
   kernelConfig = rec {
     isSet = option: builtins.hasAttr option features;
     getValue = option: features.${option} or null;
-    isYes = option: value option == "y";
-    isModule = option: value option == "m";
-    isNo = option: value option == "n";
+    isYes = option: getValue option == "y";
+    isModule = option: getValue option == "m";
+    isNo = option: getValue option == "n";
     isEnabled = option: isYes option || isModule option;
-    isDisabled = isNo;
+    isDisabled = option: !isSet option || isNo option;
   };
   kernel = lib.makeOverridable ({ kernelPatches ? [ ], randstructSeed ? "", features ? { } }:
     assert lib.assertMsg (kernelPatches == [ ] && randstructSeed == "")
@@ -79,7 +78,7 @@ let
     ''
   ) { };
   nvidiaModules = pkgs.runCommand "cachyos-eac-nvidia-open-${driverVersion}" {
-    nativeBuildInputs = [ pkgs.kmod ];
+    nativeBuildInputs = with pkgs; [ kmod openssl python3 zstd ];
   } ''
     mkdir -p "$out/lib/modules/${release}"
     cp -r ${archives.nvidia}/${moduleDir}/extramodules "$out/lib/modules/${release}/"
@@ -87,8 +86,25 @@ let
       test "$(modinfo -F version "$module")" = "${driverVersion}"
       vermagic=$(modinfo -F vermagic "$module")
       test "''${vermagic%% *}" = "${release}"
-      test "$(modinfo -F sig_key "$module")" = "${sources.moduleKey}"
+      zstd -dc -- "$module" | python3 ${../scripts/module-signature.py} > signature.der
+      serial=$(openssl cms -cmsout -print -inform DER -in signature.der \
+        | sed -n 's/^[[:space:]]*serialNumber: 0x//p')
+      if [ "$serial" != "${lib.replaceStrings [ ":" ] [ "" ] sources.moduleKey}" ]; then
+        printf 'Unexpected signing certificate serial in %s: %s\n' "$module" "$serial" >&2
+        exit 1
+      fi
     done
+  '';
+  # These external modules are already trusted by the vendor kernel.
+  # Assemble one tree without Nixpkgs' certificate aggregation for locally built modules.
+  nvidiaModulesTree = pkgs.runCommand "cachyos-eac-modules-with-nvidia-${release}" {
+    nativeBuildInputs = [ pkgs.kmod ];
+  } ''
+    mkdir -p "$out"
+    cp -a ${kernel}/lib "$out/"
+    chmod u+w "$out/lib/modules/${release}"
+    cp -r ${nvidiaModules}/lib/modules/${release}/extramodules "$out/lib/modules/${release}/"
+    depmod -b "$out" ${release}
   '';
   boot = pkgs.runCommand "cachyos-eac-systemd-boot" {
     nativeBuildInputs = [ pkgs.sbsigntool ];
@@ -98,7 +114,7 @@ let
   '';
 in
 {
-  inherit ca kernel nvidiaModules boot;
+  inherit ca kernel nvidiaModules nvidiaModulesTree boot;
   nvidiaDriver =
     ((pkgs.linuxPackages.nvidiaPackages.mkDriver {
       version = driverVersion;

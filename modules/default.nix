@@ -30,6 +30,11 @@ in
           message = "eac-nix uses an external initrd on the ESP. Initrd secrets are unsupported.";
         }
         {
+          assertion = lib.all (package: cfg.nvidia.enable && package == vendor.nvidiaModules)
+            config.boot.extraModulePackages;
+          message = "eac-nix supports only its bundled, signed external kernel modules.";
+        }
+        {
           assertion = !(builtins.elem "nvidia" config.services.xserver.videoDrivers) || cfg.nvidia.enable;
           message = "Enable programs.eac-nix.nvidia.enable with the NVIDIA driver.";
         }
@@ -58,6 +63,7 @@ in
     (import ./service.nix { inherit lib pkgs; })
     (lib.mkIf cfg.nvidia.enable {
       services.xserver.videoDrivers = [ "nvidia" ];
+      system.modulesTree = lib.mkForce [ vendor.nvidiaModulesTree ];
       hardware.nvidia = {
         open = lib.mkForce true;
         package = lib.mkForce vendor.nvidiaDriver;

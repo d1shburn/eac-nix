@@ -3,18 +3,18 @@
   driverVersion = "620.85.02";
   # NVIDIA .run checksum from CachyOS-PKGBUILDS ece99f1.
   driverHash = "7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534";
-  moduleKey = "76:A5:AE:EB:3E:13:23:C6:12:64:33:C1:4F:B3:F3:60:CB:1D:B0:BC";
+  moduleKey = "3B:CD:74:16:1D:67:1A:49:72:4A:4D:ED:90:B4:5E:72:04:E4:FB:20";
   caFingerprint = "2D:EC:B6:43:0E:3A:D1:22:1A:4E:6F:D3:20:00:29:7F:13:BE:51:DC:76:AB:76:F4:1F:26:FE:44:C5:E8:36:AD";
   archives = {
     kernel = {
       name = "linux-cachyos-eac-7.3.7-2-x86_64";
-      hash = "b7f2a9e305d1fbcc8ac4f4d2433d2cb9e849083458efb17b1f28564598671f37";
-      signatureHash = "9d070afbfe596013579212fa510dbff24d62ae9c76904f9deabde65e2420cce4";
+      hash = "174b526188eca1b633d09c625685c72e94bb8a7404959092005246c8ad82513f";
+      signatureHash = "1dc6f2630dd7bd73e4fbe72b40e53a8a87f84495dab914e0f2a02ea89ed26f0d";
     };
     nvidia = {
       name = "linux-cachyos-eac-nvidia-open-7.3.7-2-x86_64";
-      hash = "4d346783573f3d6085368c892be961f54594c2d80940f33aac700dc541ce14cc";
-      signatureHash = "94e932a6136db6e523cece88c6255f1bff15201becfef20cabe1bb398c5e2a8b";
+      hash = "2b958f0431faba016faedfb88892cbef396c6cc611804ffbb3799171733adc5b";
+      signatureHash = "6ae9a6875ab7098883c37e597086841cb684c71d8d8aa7b2f15d0e2691c17a33";
     };
     boot = {
       name = "systemd-boot-cachyos-signed-262.2_1-1-x86_64";

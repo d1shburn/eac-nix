@@ -41,4 +41,5 @@ in
   signed-kernel = vendor.kernel;
   signed-boot = vendor.boot;
   signed-nvidia = vendor.nvidiaModules;
+  nvidia-module-tree = nvidia.system.modulesTree;
 }
