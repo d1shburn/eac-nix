@@ -4,7 +4,7 @@ let
   vendor = import ../packages { inherit pkgs lib; };
   deploy = pkgs.writeShellApplication {
     name = "eac-nix-esp";
-    runtimeInputs = with pkgs; [ coreutils diffutils util-linux sbsigntools ];
+    runtimeInputs = with pkgs; [ coreutils diffutils util-linux sbsigntool ];
     text = ''
       export EAC_NIX_CERT=${vendor.ca}/cachyos-eac-ca.crt
       export EAC_NIX_LOADER=${vendor.boot}/systemd-bootx64.efi

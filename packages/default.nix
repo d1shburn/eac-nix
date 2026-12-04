@@ -44,6 +44,8 @@ let
   ) entries);
   value = option: features.${option} or "n";
   kernelConfig = rec {
+    isSet = option: builtins.hasAttr option features;
+    getValue = option: features.${option} or null;
     isYes = option: value option == "y";
     isModule = option: value option == "m";
     isNo = option: value option == "n";
@@ -54,11 +56,14 @@ let
     assert lib.assertMsg (kernelPatches == [ ] && randstructSeed == "")
       "eac-nix uses an immutable vendor kernel and does not support kernel patches or a randstruct seed.";
     pkgs.runCommand "linux-cachyos-eac-${release}" {
-      nativeBuildInputs = [ pkgs.sbsigntools pkgs.kmod ];
+      nativeBuildInputs = [ pkgs.sbsigntool pkgs.kmod ];
       passthru = {
-        inherit features;
+        features = features // { ia32Emulation = kernelConfig.isYes "IA32_EMULATION"; };
         version = "7.3.7";
         modDirVersion = release;
+        buildDTBs = false;
+        target = "bzImage";
+        configfile = pkgs.writeText "cachyos-eac-kernel-config" (lib.concatMapStrings (line: "CONFIG_${line}\n") entries);
         config = kernelConfig;
         kernelOlder = lib.versionOlder "7.3.7";
         kernelAtLeast = lib.versionAtLeast "7.3.7";
@@ -86,7 +91,7 @@ let
     done
   '';
   boot = pkgs.runCommand "cachyos-eac-systemd-boot" {
-    nativeBuildInputs = [ pkgs.sbsigntools ];
+    nativeBuildInputs = [ pkgs.sbsigntool ];
   } ''
     ${verifyPe loaderImage}
     install -Dm644 ${loaderImage} "$out/systemd-bootx64.efi"
