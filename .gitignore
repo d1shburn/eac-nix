@@ -1,0 +1,6 @@
+/result
+/result-*
+*.pkg.tar.*
+*.AppImage
+*.key
+*.pem
