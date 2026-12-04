@@ -1,0 +1,18 @@
+{
+  description = "Experimental CachyOS-signed EAC Linux v2 boot path for NixOS";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      vendor = import ./packages { inherit pkgs; inherit (pkgs) lib; };
+    in {
+      nixosModules.default = import ./modules;
+      packages.${system} = {
+        inherit (vendor) ca kernel boot nvidiaModules;
+        default = vendor.kernel;
+      };
+      checks.${system} = import ./tests { inherit pkgs nixpkgs vendor; };
+    };
+}

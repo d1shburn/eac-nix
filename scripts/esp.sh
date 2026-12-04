@@ -1,0 +1,74 @@
+usage() {
+  printf '%s\n' 'Usage: eac-nix-esp install ESP SYSTEM | eac-nix-esp remove ESP'
+  exit 2
+}
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+(( $# >= 2 )) || usage
+operation=$1
+esp=$(realpath -e -- "$2")
+(( EUID == 0 )) || die "Run as root."
+[[ $(findmnt -rn -o FSTYPE --mountpoint "$esp") == vfat ]] ||
+  die "ESP must be a mounted vfat filesystem."
+[[ -d /sys/firmware/efi ]] || die "Boot the normal system in UEFI mode first."
+
+exec 9>/run/eac-nix-esp.lock
+flock -x 9
+entry="$esp/loader/entries/eac-nix-gaming.conf"
+assets="$esp/EFI/eac-nix"
+roots=/nix/var/nix/gcroots/eac-nix
+
+case "$operation" in
+  install)
+    (( $# == 3 )) || usage
+    system=$(realpath -e -- "$3")
+    [[ $system =~ ^/nix/store/[0-9a-z]{32}-[a-zA-Z0-9._+-]+$ ]] ||
+      die "SYSTEM must resolve to a Nix Store system closure."
+    [[ -x $system/init && -f $system/initrd && -f $system/kernel-params ]] ||
+      die "Incomplete boot closure."
+    [[ ! -e $system/append-initrd-secrets ]] || die "Initrd secrets are unsupported."
+    params=$(<"$system/kernel-params")
+    [[ $params != *$'\n'* && $params != *$'\r'* ]] || die "Invalid kernel command line."
+    for required in lockdown=integrity module.sig_enforce=1 iommu.passthrough=0 \
+      intel_iommu=on sysctl.kernel.kexec_load_disabled=1 lsm=landlock,lockdown,yama,integrity,bpf; do
+      [[ " $params " == *" $required "* ]] || die "Missing EAC parameter: $required"
+    done
+    sbverify --cert "$EAC_NIX_CERT" "$system/kernel"
+    sbverify --cert "$EAC_NIX_CERT" "$EAC_NIX_LOADER"
+
+    generation=$(basename "$system")
+    mkdir -p "$roots" "$assets/$generation" "$(dirname "$entry")"
+    ln -sfn "$system" "$roots/$generation"
+    for pair in kernel:linux.efi initrd:initrd; do
+      src="$system/${pair%:*}"
+      dest="$assets/$generation/${pair#*:}"
+      if ! cmp -s -- "$src" "$dest"; then
+        install -m644 -- "$src" "$dest.tmp"
+        mv -fT -- "$dest.tmp" "$dest"
+      fi
+    done
+    loader_tmp=$(mktemp "$assets/.loader.XXXXXXXX")
+    entry_tmp=$(mktemp "$(dirname "$entry")/.eac-nix.XXXXXXXX")
+    trap 'rm -f -- "$loader_tmp" "$entry_tmp"' EXIT
+    cat "$EAC_NIX_LOADER" > "$loader_tmp"
+    sbverify --cert "$EAC_NIX_CERT" "$loader_tmp"
+    mv -fT -- "$loader_tmp" "$assets/systemd-bootx64.efi"
+    printf 'title EAC Gaming\nlinux /EFI/eac-nix/%s/linux.efi\ninitrd /EFI/eac-nix/%s/initrd\noptions init=%s/init %s\n' \
+      "$generation" "$generation" "$system" "$params" > "$entry_tmp"
+    sync -f "$esp"
+    mv -fT -- "$entry_tmp" "$entry"
+    sync -f "$esp"
+    ;;
+  remove)
+    (( $# == 2 )) || usage
+    rm -f -- "$entry"
+    sync -f "$esp"
+    rm -rf -- "$assets" "$roots"
+    sync -f "$esp"
+    ;;
+  *) usage ;;
+esac
