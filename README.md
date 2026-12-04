@@ -4,9 +4,9 @@
 
 ## Requirements
 
-Use x86_64 UEFI, firmware Secure Boot in User Mode, TPM 2.0 with a measured boot event log, and IOMMU enabled in firmware (AMD IOMMU or Intel VT-d). The module targets NixOS 26.11. Build a normal NixOS configuration with its own supported Secure Boot path first. A normal Lanzaboote installation can coexist with the separately deployed CachyOS-signed boot manager.
+Use x86_64 UEFI, firmware Secure Boot in User Mode, TPM 2.0 with a measured boot event log, and IOMMU enabled in firmware (AMD IOMMU or Intel VT-d). The module targets NixOS 26.11 and inherits the selected CachyOS kernel build’s CPU requirements. Build a normal NixOS configuration with its own supported Secure Boot path first. A normal Lanzaboote installation can coexist with the separately deployed CachyOS-signed boot manager.
 
-The CachyOS kernel and boot manager are pinned with SHA-256 and checked with the pinned CachyOS release key and EAC CA. The NVIDIA variant uses CachyOS-signed open modules for Turing and newer, with version-matched NVIDIA 620.85.02 userspace, 32-bit libraries and GSP firmware. Firmware enforces the PE chain and the vendor kernel enforces the kernel module signatures. Build checks compare NVIDIA vermagic, driver version and signing key ID. The kernel's embedded config is recorded as `packages/kernel-features.txt` for evaluation without import-from-derivation.
+The kernel and modules come from the standard CachyOS x86_64 repository. The Zen 4 repository publishes separate builds under the same filenames. The CachyOS kernel and boot manager are pinned with SHA-256 and checked with the pinned CachyOS release key and EAC CA. The NVIDIA variant uses CachyOS-signed open modules for Turing and newer, with version-matched NVIDIA 620.85.02 userspace, 32-bit libraries and GSP firmware. Firmware enforces the PE chain and the vendor kernel enforces the kernel module signatures. Build checks compare NVIDIA vermagic, driver version and signing key ID. The kernel's embedded config is recorded as `packages/kernel-features.txt` for evaluation without import-from-derivation.
 
 ## Configure
 
@@ -38,8 +38,12 @@ For NVIDIA open kernel modules, enable the matching NVIDIA bundle and 32-bit gra
   hardware.graphics.enable = true;
   hardware.graphics.enable32Bit = true;
   nixpkgs.config.allowUnfree = true;
+  # Set this only after accepting the NVIDIA Software License.
+  nixpkgs.config.nvidia.acceptLicense = true;
 }
 ```
+
+[NVIDIA Software License](https://www.nvidia.com/content/DriverDownloads/licence.php?lang=us)
 
 The feature defaults to disabled. Remove any DKMS or other independently built external kernel modules from the gaming configuration. The vendor kernel will reject modules without a trusted signature. Proprietary NVIDIA kernel modules, ZFS and third-party NIC modules require separate signed vendor packages and are outside the current feature set.
 
@@ -47,13 +51,27 @@ The feature defaults to disabled. Remove any DKMS or other independently built e
 
 Back up existing PK, KEK and db data and their private signing keys before changing anything. Verify that the normal NixOS generation boots with Secure Boot enabled. With root permissions, check `sbctl status`, `sbctl list-enrolled-keys`, `bootctl status`, and `efibootmgr -v`. The normal boot must remain first in BootOrder.
 
-For an existing sbctl enrollment, if the CachyOS EAC CA is absent, obtain the verified certificate from `nix build github:d1shburn/eac-nix#ca -o result-ca`. Check the expected fingerprint in `packages/sources.nix` and compare against CachyOS's published CA. With the original enrolled KEK and the installed sbctl version's `--help` checked, put the DER under its `keys/custom/db` directory and follow CachyOS's explicit **append, partial db** procedure. Inspect other custom certificates before invoking it, since this operation appends the local custom db set. Avoid duplicate enrollment. If the matching private KEK is unavailable, obtain a firmware-specific recovery plan first. Enrollment and signing of the normal boot are independent administrator operations. Keep the two CachyOS EFI binaries byte-for-byte unchanged. [CachyOS Secure Boot instructions](https://wiki.cachyos.org/configuration/easy_anti_cheat/#if-you-already-use-secure-boot)
+For an existing sbctl enrollment, first check whether the expected CachyOS EAC CA is already in firmware db. If it is absent, obtain the verified certificate from the project's locked checkout with `nix build .#ca -o result-ca` and compare the SHA-256 fingerprint with `packages/sources.nix` and the certificate published by CachyOS. With the original enrolled KEK and the installed sbctl version's `--help` checked, use the commands below for the default sbctl directory. Inspect other custom certificates first. The operation appends the local custom db set. [CachyOS Secure Boot instructions](https://wiki.cachyos.org/configuration/easy_anti_cheat/#if-you-already-use-secure-boot)
+
+```sh
+openssl x509 -in result-ca/cachyos-eac-ca.crt -noout -fingerprint -sha256
+sudo install -Dm644 result-ca/cachyos-eac-ca.der /var/lib/sbctl/keys/custom/db/cachyos-eac-ca.der
+```
+
+**Explicit firmware change.** Run the next command only after verifying the fingerprint, confirming the CA is absent, and reviewing the enrollment set.
+
+```sh
+sudo sbctl enroll-keys --append --partial db --custom --ignore-immutable
+sudo sbctl list-enrolled-keys
+```
+
+If the matching private KEK is unavailable, obtain a firmware-specific recovery plan first. Enrollment and signing of the normal boot are independent administrator operations. Keep the two CachyOS EFI binaries byte-for-byte unchanged.
 
 Build both outputs from your host flake, replacing `gaming` with its EAC configuration name. Run on the normal boot and substitute your ESP mountpoint if needed.
 
 ```sh
-nix build .#nixosConfigurations.gaming.config.system.build.toplevel -o result-eac --max-jobs 2
-nix build .#nixosConfigurations.gaming.config.system.build.eacEspTool -o result-eac-tool
+nix build --no-update-lock-file .#nixosConfigurations.gaming.config.system.build.toplevel -o result-eac --max-jobs 1 --cores 2
+nix build --no-update-lock-file .#nixosConfigurations.gaming.config.system.build.eacEspTool -o result-eac-tool --max-jobs 1 --cores 2
 sudo ./result-eac-tool/bin/eac-nix-esp install /boot ./result-eac
 ```
 
@@ -71,7 +89,7 @@ Set `sudo efibootmgr --bootnext XXXX` to the exact four-digit entry you just ver
 
 ## Launcher and diagnosis
 
-The optional official Linux launcher is available as `pkgs.epic-games-launcher` in 26.11. Install it in the gaming configuration if desired. Set up the publisher's service using Epic's supplied installer. If the desktop runtime cannot prompt for authentication, use the official standalone setup procedure outside its sandbox. The NixOS socket activates the installed service at `/usr/local/bin/easyanticheat_eos`. After the first successful installer run, reboot into EAC again or start `easyanticheat_eos.socket` from the EAC system. [Epic launcher](https://launcher.epicgames.com/) · [Epic Linux setup](https://www.easy.ac/support/articles#linux-setup)
+The optional official Linux launcher is available as `pkgs.epic-games-launcher` in 26.11. Its version follows the consumer’s nixpkgs lock. Install it in the gaming configuration if desired. Set up the publisher's service using Epic's supplied installer. If the desktop runtime cannot prompt for authentication, use the official standalone setup procedure outside its sandbox. The NixOS socket activates the installed service at `/usr/local/bin/easyanticheat_eos`. After the first successful installer run, reboot into EAC again or start `easyanticheat_eos.socket` from the EAC system. [Epic launcher](https://launcher.epicgames.com/) · [Epic Linux setup](https://www.easy.ac/support/articles#linux-setup)
 
 ```sh
 uname -r
@@ -93,7 +111,7 @@ The NVIDIA command applies to NVIDIA systems. Confirm the firmware BootCurrent m
 
 ## Update
 
-Run `nix flake check --max-jobs 2` and rebuild both EAC outputs. Deploy explicitly and keep the normal system as the default. Old staged EAC generations and GC roots stay available during update. To reclaim them after a confirmed update, boot the normal system, check the references in the active BLS file, and remove only the exact old generation's directory under `EFI/eac-nix` and corresponding symlink under `/nix/var/nix/gcroots/eac-nix`. For a pin update, obtain each archive and its signature from CachyOS, verify against the trusted release key, record hashes, extract config facts from the signed kernel, and review the CA and NVIDIA versions as a set.
+Run `nix flake check --max-jobs 1 --cores 2` and rebuild both EAC outputs. Deploy explicitly and keep the normal system as the default. Old staged EAC generations and GC roots stay available during update. To reclaim them after a confirmed update, boot the normal system, check the references in the active BLS file, and remove only the exact old generation's directory under `EFI/eac-nix` and corresponding symlink under `/nix/var/nix/gcroots/eac-nix`. For a pin update, obtain each archive and its signature from CachyOS, verify against the trusted release key, record hashes, extract config facts from the signed kernel, and review the CA and NVIDIA versions as a set.
 
 ## Uninstall or migrate
 
@@ -101,7 +119,7 @@ Boot the normal path and verify it independently with Secure Boot. Preserve the 
 
 Run `sudo ./result-eac-tool/bin/eac-nix-esp remove /boot` from the normal path. It removes the project BLS file, EFI directory and GC roots, and may be run again. Remove the gaming output and flake input, refresh the lock, rebuild the normal system, and remove EAC result links and any temporary profiles. Let Nix collect unreachable paths. When migrating, install the replacement and verify it through its documented boot path.
 
-The Epic installer owns the binary, vendor units and any downloaded state outside the Nix Store. Use the publisher's uninstaller once you no longer need it. Keep game data independently if desired. Firmware certificates and private keys remain administrator-managed. Keep shared or still-used db entries and keys. Removing the CachyOS CA, if desired, requires a separately reviewed firmware operation and explicit confirmation.
+The Epic installer owns the binary, vendor units and any downloaded state outside the Nix Store. Use the publisher's uninstaller once you no longer need it, and verify that `/usr/local/bin/easyanticheat_eos` and vendor unit files are gone. Run the uninstaller before removing the gaming configuration if it requires that environment. Keep game data independently if desired. Firmware certificates and private keys remain administrator-managed. Keep shared or still-used db entries and keys. Removing the CachyOS CA, if desired, requires a separately reviewed firmware operation and explicit confirmation.
 
 ## Credits
 
