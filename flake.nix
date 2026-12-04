@@ -9,8 +9,9 @@
       vendor = import ./packages { inherit pkgs; inherit (pkgs) lib; };
     in {
       nixosModules.default = import ./modules;
+      nixosModules.update = import ./modules/update.nix;
       packages.${system} = {
-        inherit (vendor) ca kernel boot nvidiaModules;
+        inherit (vendor) ca kernel boot nvidiaModules espTool;
         default = vendor.kernel;
       };
       checks.${system} = import ./tests { inherit pkgs nixpkgs vendor; };

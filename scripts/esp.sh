@@ -1,5 +1,5 @@
 usage() {
-  printf '%s\n' 'Usage: eac-nix-esp install ESP SYSTEM | eac-nix-esp remove ESP'
+  printf '%s\n' 'Usage: eac-nix-esp install ESP SYSTEM | eac-nix-esp {status|remove} ESP'
   exit 2
 }
 
@@ -19,6 +19,7 @@ esp=$(realpath -e -- "$2")
 exec 9>/run/eac-nix-esp.lock
 flock -x 9
 entry="$esp/loader/entries/eac-nix-gaming.conf"
+previous="$esp/loader/entries/eac-nix-previous.conf"
 assets="$esp/EFI/eac-nix"
 roots=/nix/var/nix/gcroots/eac-nix
 
@@ -53,19 +54,42 @@ case "$operation" in
     done
     loader_tmp=$(mktemp "$assets/.loader.XXXXXXXX")
     entry_tmp=$(mktemp "$(dirname "$entry")/.eac-nix.XXXXXXXX")
-    trap 'rm -f -- "$loader_tmp" "$entry_tmp"' EXIT
+    previous_tmp=
+    trap 'rm -f -- "$loader_tmp" "$entry_tmp" ${previous_tmp:+"$previous_tmp"}' EXIT
     cat "$EAC_NIX_LOADER" > "$loader_tmp"
     sbverify --cert "$EAC_NIX_CERT" "$loader_tmp"
     mv -fT -- "$loader_tmp" "$assets/systemd-bootx64.efi"
     printf 'title EAC Gaming\nlinux /EFI/eac-nix/%s/linux.efi\ninitrd /EFI/eac-nix/%s/initrd\noptions init=%s/init %s\n' \
       "$generation" "$generation" "$system" "$params" > "$entry_tmp"
+    if [[ -f $entry ]]; then
+      old_kernel=$(sed -n 's|^linux /EFI/eac-nix/\([a-zA-Z0-9._+-]*\)/linux\.efi$|\1|p' "$entry")
+      if [[ $old_kernel =~ ^[a-z0-9]{32}-[a-zA-Z0-9._+-]+$ && $old_kernel != "$generation" && -f $assets/$old_kernel/initrd ]] &&
+        sbverify --cert "$EAC_NIX_CERT" "$assets/$old_kernel/linux.efi"; then
+        previous_tmp=$(mktemp "$(dirname "$entry")/.eac-nix.XXXXXXXX")
+        sed '1s/^title EAC Gaming$/title EAC Gaming (previous)/' "$entry" > "$previous_tmp"
+        mv -fT -- "$previous_tmp" "$previous"
+      fi
+    fi
     sync -f "$esp"
     mv -fT -- "$entry_tmp" "$entry"
     sync -f "$esp"
     ;;
+  status)
+    (( $# == 2 )) || usage
+    for path in "$entry" "$previous" "$assets" "$roots"; do
+      if [[ -e $path ]]; then
+        ls -ld -- "$path"
+        if [[ -d $path ]]; then
+          ls -1A -- "$path"
+        elif [[ $path == *.conf ]]; then
+          sed -n '/^linux /p' "$path"
+        fi
+      fi
+    done
+    ;;
   remove)
     (( $# == 2 )) || usage
-    rm -f -- "$entry"
+    rm -f -- "$entry" "$previous"
     sync -f "$esp"
     rm -rf -- "$assets" "$roots"
     sync -f "$esp"

@@ -2,15 +2,6 @@
 let
   cfg = config.programs.eac-nix;
   vendor = import ../packages { inherit pkgs lib; };
-  deploy = pkgs.writeShellApplication {
-    name = "eac-nix-esp";
-    runtimeInputs = with pkgs; [ coreutils diffutils util-linux sbsigntool ];
-    text = ''
-      export EAC_NIX_CERT=${vendor.ca}/cachyos-eac-ca.crt
-      export EAC_NIX_LOADER=${vendor.boot}/systemd-bootx64.efi
-      ${builtins.readFile ../scripts/esp.sh}
-    '';
-  };
 in
 {
   options.programs.eac-nix = {
@@ -53,7 +44,7 @@ in
         "sysctl.kernel.kexec_load_disabled=1"
       ];
       security.lsm = lib.mkForce [ "landlock" "lockdown" "yama" "integrity" "bpf" ];
-      system.build.eacEspTool = deploy;
+      system.build.eacEspTool = vendor.espTool;
       system.build.installBootLoader = lib.mkForce (pkgs.writeShellScript "manual-eac-deployment" ''
         echo "Deploy this EAC closure using eac-nix-esp from the normal system." >&2
         exit 1

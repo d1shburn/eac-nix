@@ -115,6 +115,15 @@ let
 in
 {
   inherit ca kernel nvidiaModules nvidiaModulesTree boot;
+  espTool = pkgs.writeShellApplication {
+    name = "eac-nix-esp";
+    runtimeInputs = with pkgs; [ coreutils diffutils gnused util-linux sbsigntool ];
+    text = ''
+      export EAC_NIX_CERT=${ca}/cachyos-eac-ca.crt
+      export EAC_NIX_LOADER=${boot}/systemd-bootx64.efi
+      ${builtins.readFile ../scripts/esp.sh}
+    '';
+  };
   nvidiaDriver =
     ((pkgs.linuxPackages.nvidiaPackages.mkDriver {
       version = driverVersion;

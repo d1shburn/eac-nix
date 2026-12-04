@@ -2,7 +2,7 @@
 let
   evaluate = includeModule: extra: (nixpkgs.lib.nixosSystem {
     system = pkgs.stdenv.hostPlatform.system;
-    modules = pkgs.lib.optional includeModule ../modules ++ [
+    modules = pkgs.lib.optionals includeModule [ ../modules ../modules/update.nix ] ++ [
       {
         system.stateVersion = "26.11";
         nixpkgs.config.allowUnfree = true;
@@ -21,12 +21,32 @@ let
     nixpkgs.config.nvidia.acceptLicense = true;
     hardware.graphics = { enable = true; enable32Bit = true; };
   };
+  updater = evaluate true {
+    programs.eac-nix.update = {
+      enable = true;
+      flake = builtins.path { path = ../.; name = "eac-nix-test-flake"; };
+    };
+  };
+  fixture = name: kernel: pkgs.runCommand name { } ''
+    mkdir -p "$out"
+    touch "$out/init" "$out/initrd"
+    chmod +x "$out/init"
+    ln -s ${kernel} "$out/kernel"
+    printf '%s' 'lockdown=integrity module.sig_enforce=1 iommu.passthrough=0 intel_iommu=on sysctl.kernel.kexec_load_disabled=1 lsm=landlock,lockdown,yama,integrity,bpf' > "$out/kernel-params"
+  '';
+  first = fixture "eac-fixture-first" "${vendor.kernel}/bzImage";
+  second = fixture "eac-fixture-second" "${vendor.kernel}/bzImage";
+  invalid = fixture "eac-fixture-invalid" "${pkgs.writeText "unsigned" "unsigned"}";
 in
 {
   module =
     assert disabled.system.build.toplevel.drvPath == baseline.system.build.toplevel.drvPath;
     assert !(disabled.system.build ? eacEspTool);
     assert !(disabled.systemd.sockets ? easyanticheat_eos);
+    assert !(disabled.systemd.services ? eac-nix-update);
+    assert updater.systemd.services.eac-nix-update.serviceConfig.Type == "exec";
+    assert !(updater.systemd.sockets ? easyanticheat_eos);
+    assert !(updater.system.build ? eacEspTool);
     assert amd.boot.kernelPackages.kernel.modDirVersion == "7.3.7-2-cachyos-eac";
     assert amd.systemd.sockets ? easyanticheat_eos;
     assert nvidia.hardware.nvidia.package.version == "620.85.02";
@@ -38,6 +58,41 @@ in
     ] true;
     pkgs.runCommand "eac-nix-module-check" { } "touch $out";
   esp-tool = amd.system.build.eacEspTool;
+  esp-lifecycle = pkgs.runCommand "eac-nix-esp-lifecycle" {
+    nativeBuildInputs = with pkgs; [ bash coreutils diffutils gnused util-linux sbsigntool ];
+  } ''
+    export EAC_NIX_CERT=${vendor.ca}/cachyos-eac-ca.crt
+    export EAC_NIX_LOADER=${vendor.boot}/systemd-bootx64.efi
+    mkdir -p esp/EFI/shared esp/loader/entries
+    touch esp/EFI/shared/keep esp/loader/entries/nixos.conf
+    # Redirect the privileged paths and mock only the mount and root checks.
+    sed -e '/EUID == 0/d' -e '/^\[\[ $(findmnt/,/mounted vfat filesystem/d' \
+      -e '/\[\[ -d \/sys\/firmware\/efi/d' \
+      -e 's|/run/eac-nix-esp.lock|./esp.lock|' \
+      -e 's|/nix/var/nix/gcroots/eac-nix|./roots|' \
+      ${../scripts/esp.sh} > esp-tool
+    bash -euo pipefail esp-tool install esp ${first}
+    cp esp/loader/entries/eac-nix-gaming.conf original
+    if bash -euo pipefail esp-tool install esp ${invalid}; then
+      exit 1
+    fi
+    cmp original esp/loader/entries/eac-nix-gaming.conf
+    bash -euo pipefail esp-tool install esp ${second}
+    grep -F ${first}/init esp/loader/entries/eac-nix-previous.conf
+    grep -F ${second}/init esp/loader/entries/eac-nix-gaming.conf
+    cmp ${second}/kernel "esp/EFI/eac-nix/$(basename ${second})/linux.efi"
+    cmp "$EAC_NIX_LOADER" esp/EFI/eac-nix/systemd-bootx64.efi
+    bash -euo pipefail esp-tool status esp
+    bash -euo pipefail esp-tool remove esp
+    bash -euo pipefail esp-tool remove esp
+    test ! -e esp/EFI/eac-nix
+    test ! -e esp/loader/entries/eac-nix-gaming.conf
+    test ! -e esp/loader/entries/eac-nix-previous.conf
+    test ! -e roots
+    test -f esp/EFI/shared/keep
+    test -f esp/loader/entries/nixos.conf
+    touch "$out"
+  '';
   signed-kernel = vendor.kernel;
   signed-boot = vendor.boot;
   signed-nvidia = vendor.nvidiaModules;
