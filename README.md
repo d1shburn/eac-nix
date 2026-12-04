@@ -123,8 +123,7 @@ The Epic installer owns the binary, vendor units and any downloaded state outsid
 
 ## Credits
 
-CachyOS provides the signed artifacts, public package key and documented command-line requirements. Chaotic-Nyx demonstrated NixOS integration with signed CachyOS systemd-boot and documented the Epic service socket protocol, with credits to neoney. The `samos667/eacnix` project documents a Fedora/Bazzite alternative. No runtime dependency on either project is needed. The checked-in public verification key is from the CachyOS keyring. The MIT license covers this project's original code. Vendor binaries retain their upstream licensing.
+CachyOS provides the signed artifacts, public package verification key and documented boot requirements. The systemd socket configuration follows the Epic service integration documented by Chaotic-Nyx, with credits to neoney. Vendor binaries retain their upstream licensing.
 
 - [CachyOS EAC guide and scripts](https://wiki.cachyos.org/configuration/easy_anti_cheat/) · [CachyOS-Settings (GPL-3.0)](https://github.com/CachyOS/CachyOS-Settings) · [CachyOS kernel packaging](https://github.com/CachyOS/linux-cachyos)
-- [Chaotic-Nyx (MIT)](https://github.com/chaotic-cx/nyx) · [samos667/eacnix](https://github.com/samos667/eacnix)
-- [Epic Linux v2 beta announcement](https://onlineservices.epicgames.com/news/eac-linux-v2-brings-fortnite-to-linux-in-beta)
+- [Chaotic-Nyx EAC module (MIT)](https://github.com/chaotic-cx/nyx/blob/nyxpkgs-unstable/modules/nixos/cachyos-eac.nix)
