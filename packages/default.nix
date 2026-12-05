@@ -2,6 +2,7 @@
 let
   sources = import ./sources.nix;
   inherit (sources) release driverVersion;
+  kernelVersion = builtins.head (lib.splitString "-" release);
   fetch = name: suffix: hash: pkgs.fetchurl {
     name = name + suffix;
     urls = [
@@ -58,14 +59,14 @@ let
       nativeBuildInputs = [ pkgs.sbsigntool pkgs.kmod ];
       passthru = {
         features = features // { ia32Emulation = kernelConfig.isYes "IA32_EMULATION"; };
-        version = "7.3.7";
+        version = kernelVersion;
         modDirVersion = release;
         buildDTBs = false;
         target = "bzImage";
         configfile = pkgs.writeText "cachyos-eac-kernel-config" (lib.concatMapStrings (line: "CONFIG_${line}\n") entries);
         config = kernelConfig;
-        kernelOlder = lib.versionOlder "7.3.7";
-        kernelAtLeast = lib.versionAtLeast "7.3.7";
+        kernelOlder = lib.versionOlder kernelVersion;
+        kernelAtLeast = lib.versionAtLeast kernelVersion;
       };
     } ''
       ${verifyPe kernelImage}
