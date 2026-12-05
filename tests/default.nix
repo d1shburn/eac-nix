@@ -1,5 +1,6 @@
 { pkgs, nixpkgs, vendor }:
 let
+  sources = import ../packages/sources.nix;
   evaluate = includeModule: extra: (nixpkgs.lib.nixosSystem {
     system = pkgs.stdenv.hostPlatform.system;
     modules = pkgs.lib.optionals includeModule [ ../modules ../modules/update.nix ] ++ [
@@ -47,9 +48,9 @@ in
     assert updater.systemd.services.eac-nix-update.serviceConfig.Type == "exec";
     assert !(updater.systemd.sockets ? easyanticheat_eos);
     assert !(updater.system.build ? eacEspTool);
-    assert amd.boot.kernelPackages.kernel.modDirVersion == "7.3.7-2-cachyos-eac";
+    assert amd.boot.kernelPackages.kernel.modDirVersion == sources.release;
     assert amd.systemd.sockets ? easyanticheat_eos;
-    assert nvidia.hardware.nvidia.package.version == "620.85.02";
+    assert nvidia.hardware.nvidia.package.version == sources.driverVersion;
     assert nvidia.hardware.nvidia.package.open == vendor.nvidiaModules;
     assert builtins.deepSeq [
       disabled.system.build.toplevel.drvPath

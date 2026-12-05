@@ -1,0 +1,66 @@
+name: Update Sources
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Re-verify archives even if hashes already match cachyos.db
+        type: boolean
+        default: false
+      verify_driver:
+        description: Re-download NVIDIA .run installer to verify driverHash
+        type: boolean
+        default: false
+  schedule:
+    # Weekly on Monday at 03:17 UTC
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-sources
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Update CachyOS EAC sources
+        run: |
+          args=(--repo .)
+          if [ "${{ inputs.force }}" = "true" ]; then
+            args+=(--force)
+          fi
+          if [ "${{ inputs.verify_driver }}" = "true" ]; then
+            args+=(--verify-driver)
+          fi
+          nix run --no-update-lock-file .#update -- "${args[@]}"
+
+      - name: Check for source updates
+        id: changes
+        run: |
+          if git diff --quiet -- packages/sources.nix packages/kernel-features.txt; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify flake checks with updated sources
+        if: steps.changes.outputs.changed == 'true'
+        run: nix flake check --no-update-lock-file --max-jobs 1 --cores 2
+
+      - name: Commit and push updated sources
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          release=$(sed -n 's/^[[:space:]]*release = "\([^"]*\)";/\1/p' packages/sources.nix)
+          driver=$(sed -n 's/^[[:space:]]*driverVersion = "\([^"]*\)";/\1/p' packages/sources.nix)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/sources.nix packages/kernel-features.txt
+          git commit -m "chore(sources): update cachyos-eac to ${release} (nvidia ${driver})"
+          git push
