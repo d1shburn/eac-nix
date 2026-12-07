@@ -1,5 +1,3 @@
-# eac-nix
-
 Run games that require Easy Anti-Cheat Linux v2 from a separate NixOS configuration with the original CachyOS-signed kernel and EFI boot manager.
 
 ## Setup
