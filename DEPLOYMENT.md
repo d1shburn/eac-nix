@@ -26,14 +26,16 @@ openssl x509 -in result-eac-ca/cachyos-eac-ca.crt -noout -fingerprint -sha256
 
 If it is absent, use the [CachyOS enrollment procedure](https://wiki.cachyos.org/configuration/easy_anti_cheat/#if-you-already-use-secure-boot). Review the certificates and signing authority before changing firmware trust.
 
-From the host checkout, build and then deploy to the mounted ESP. Substitute the host's configuration name and ESP path as needed.
+For automatic deployment and UEFI registration, configure the updater below and run `sudo nixos-rebuild switch` once the CA is enrolled.
+
+For manual deployment, build from the host checkout and install to the mounted ESP. Substitute the host's configuration name and ESP path as needed.
 
 ```sh
 nix build --no-update-lock-file '.#nixosConfigurations.nixos-eac.config.system.build.toplevel' -o result-eac --max-jobs 1 --cores 2
 sudo ./result-eac/eac-nix-esp install /boot ./result-eac
 ```
 
-Match the mounted ESP with `findmnt /boot`, `lsblk -o NAME,PATH,PARTN,PARTUUID,FSTYPE,MOUNTPOINTS` and `sudo efibootmgr -v`. Create the entry once, after verifying the disk and partition.
+The updater registers **NixOS EAC Gaming** in UEFI after successful deployment. For manual-only deployment, identify the ESP with `findmnt /boot` and `lsblk -o NAME,PATH,PARTN,PARTUUID,FSTYPE,MOUNTPOINTS`, then register it once using the matching disk and partition.
 
 ```sh
 sudo efibootmgr --create-only --disk /dev/nvme0n1 --part 1 \
@@ -41,7 +43,7 @@ sudo efibootmgr --create-only --disk /dev/nvme0n1 --part 1 \
 sudo efibootmgr -v
 ```
 
-Verify ordinary NixOS is still first in BootOrder. To boot EAC once, set BootNext to the verified entry number with `sudo efibootmgr --bootnext XXXX`, or use the helper below. Reboot, hold **Space** and select **EAC Gaming**. The next restart returns to the ordinary BootOrder.
+At startup, open your firmware's one-time boot menu and choose **NixOS EAC Gaming**. Hold **Space** while the CachyOS loader starts and select **EAC Gaming**. Ordinary startup still follows the firmware's existing BootOrder.
 
 ## Automatic updates
 
@@ -58,12 +60,12 @@ Import this module in the **ordinary** output. Both outputs should use the same 
 }
 ```
 
-After this one-time setup, run `sudo nixos-rebuild switch` as usual. The updater runs asynchronously on ordinary boot and when a switch changes the host flake snapshot. It builds the EAC closure and deployment tool in one Nix invocation and reuses existing store paths. A `nixos-rebuild boot` update runs the updater when that generation boots.
+After this one-time setup, run `sudo nixos-rebuild switch` as usual. The updater runs asynchronously on ordinary boot and when a switch changes the host flake snapshot. Desktop sessions with a Freedesktop notification service show the start and result. A `nixos-rebuild boot` update runs the updater when that generation boots.
 
 > [!TIP]
 > Update the `eac-nix` input in the host lock file to opt in to newly merged CachyOS packages. Then run the normal switch. Read the deployment result with `journalctl -u eac-nix-update`, or retry with `sudo systemctl restart eac-nix-update`.
 
-Run `sudo eac-nix-boot-next` from the ordinary system to select the already registered EAC firmware entry for one boot. It matches the ESP partition and refuses to replace an existing BootNext selection.
+If the firmware menu hides entries outside BootOrder, run `sudo eac-nix-boot-next` for one EAC boot. It preserves any existing BootNext selection. Set `programs.eac-nix.update.registerBootEntry = false` to manage the firmware entry manually.
 
 Publication checks the signed kernel and boot manager, stages generation files, then atomically replaces the active loader entry. An identical deployment leaves ESP files alone. A build or validation failure preserves the active entry. After successful publication, the previous generation remains in the CachyOS menu if its files and kernel signature are valid. Use a retained signed closure to reinstall an older generation. The tool retains deployed closures with GC roots until removal.
 

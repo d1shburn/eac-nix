@@ -45,7 +45,9 @@ in
     assert !(disabled.system.build ? eacEspTool);
     assert !(disabled.systemd.sockets ? easyanticheat_eos);
     assert !(disabled.systemd.services ? eac-nix-update);
+    assert !(disabled.systemd.user.paths ? eac-nix-notify);
     assert updater.systemd.services.eac-nix-update.serviceConfig.Type == "exec";
+    assert updater.systemd.user.paths.eac-nix-notify.pathConfig.PathChanged == "/run/eac-nix-update/status";
     assert !(updater.systemd.sockets ? easyanticheat_eos);
     assert !(updater.system.build ? eacEspTool);
     assert amd.boot.kernelPackages.kernel.modDirVersion == sources.release;
@@ -59,6 +61,7 @@ in
     ] true;
     pkgs.runCommand "eac-nix-module-check" { } ''
       test -x ${updater.systemd.services.eac-nix-update.serviceConfig.ExecStart}
+      test -x ${updater.systemd.user.services.eac-nix-notify.serviceConfig.ExecStart}
       touch "$out"
     '';
   esp-tool = amd.system.build.eacEspTool;
@@ -103,20 +106,26 @@ in
     touch "$out"
   '';
   signed-kernel = vendor.kernel;
-  boot-next = pkgs.runCommand "eac-nix-boot-next-check" { nativeBuildInputs = [ pkgs.bash ]; } ''
+  boot-next = pkgs.runCommand "eac-nix-boot-next-check" { nativeBuildInputs = [ pkgs.bash pkgs.util-linux ]; } ''
     mkdir -p esp/loader/entries esp/EFI/eac-nix
     printf 'EAC Gaming\n' > esp/loader/entries/eac-nix-gaming.conf
     printf 'EFI\n' > esp/EFI/eac-nix/systemd-bootx64.efi
     cat > firmware <<'FIRMWARE'
     BootOrder: 0004,0005
-    Boot0004* Linux Boot Manager HD(1,GPT,aaaa,0x800,0x800000)/\EFI\systemd\systemd-bootx64.efi
-    Boot0000* NixOS EAC Gaming HD(1,GPT,aaaa,0x800,0x800000)/\EFI\eac-nix\systemd-bootx64.efi
-    Boot0002* Other EAC HD(1,GPT,bbbb,0x800,0x800000)/\EFI\eac-nix\systemd-bootx64.efi
+    Boot0004* Linux Boot Manager HD(1,GPT,aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa,0x800,0x800000)/\EFI\systemd\systemd-bootx64.efi
+    Boot0000* NixOS EAC Gaming HD(1,GPT,aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa,0x800,0x800000)/File(\EFI\eac-nix\systemd-bootx64.efi)
+    Boot0002* Other EAC HD(1,GPT,bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb,0x800,0x800000)/\EFI\eac-nix\systemd-bootx64.efi
     FIRMWARE
     cat > boot-next <<'SCRIPT'
     esp=esp
     findmnt() { echo /dev/example; }
-    lsblk() { echo aaaa; }
+    lsblk() {
+      case "$2" in
+        PARTUUID) echo aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa ;;
+        PKNAME) echo null ;;
+        PARTN) echo 1 ;;
+      esac
+    }
     efibootmgr() {
       if [[ $1 == -v ]]; then
         cat firmware
@@ -125,7 +134,8 @@ in
       fi
     }
     SCRIPT
-    sed '/EUID == 0/d' ${../scripts/boot-next.sh} >> boot-next
+    sed -e '/EUID == 0/d' -e 's|/run/eac-nix-esp.lock|./esp.lock|' -e 's/-b \$disk/-e $disk/' \
+      ${../scripts/boot-next.sh} >> boot-next
     bash -euo pipefail boot-next
     test "$(cat calls)" = '--bootnext 0000'
     printf 'BootNext: 0004\n' >> firmware
@@ -133,6 +143,35 @@ in
       exit 1
     fi
     test "$(cat calls)" = '--bootnext 0000'
+    bash -euo pipefail boot-next --register
+    test "$(cat calls)" = '--bootnext 0000'
+    sed -i '/^Boot0000\*/d' firmware
+    bash -euo pipefail boot-next --register
+    test "$(tail -n1 calls)" = '--create-only --disk /dev/null --part 1 --label NixOS EAC Gaming --loader \EFI\eac-nix\systemd-bootx64.efi'
+    touch "$out"
+  '';
+  notifications = pkgs.runCommand "eac-nix-notifications-check" { nativeBuildInputs = [ pkgs.bash ]; } ''
+    cat > notify <<'SCRIPT'
+    status_file=status
+    timeout() {
+      shift
+      "$@"
+    }
+    notify-send() {
+      printf '%s\n' "$@" >> calls
+      return 1
+    }
+    SCRIPT
+    cat ${../scripts/update-notify.sh} >> notify
+    bash -euo pipefail notify
+    test ! -e calls
+    for state in building ready failed firmware-failed; do
+      printf '%s\n' "$state" > status
+      bash -euo pipefail notify
+    done
+    for icon in system-software-update dialog-information dialog-error dialog-warning; do
+      grep -Fx -- "--icon=$icon" calls
+    done
     touch "$out"
   '';
   signed-boot = vendor.boot;
