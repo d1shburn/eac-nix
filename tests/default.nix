@@ -169,7 +169,8 @@ in
       printf '%s\n' "$state" > status
       bash -euo pipefail notify
     done
-    for icon in system-software-update dialog-information dialog-error dialog-warning; do
+    test "$(grep -Fxc -- '--icon=applications-games' calls)" = 2
+    for icon in dialog-error dialog-warning; do
       grep -Fx -- "--icon=$icon" calls
     done
     touch "$out"

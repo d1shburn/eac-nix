@@ -2,12 +2,12 @@
 
 case "$status" in
   building)
-    icon=system-software-update
+    icon=applications-games
     title="Preparing EAC Gaming"
     body="Nix is building the boot configuration in the background."
     ;;
   ready)
-    icon=dialog-information
+    icon=applications-games
     title="EAC Gaming is ready"
     body="The boot configuration is ready for your next restart."
     ;;
