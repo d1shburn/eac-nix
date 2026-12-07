@@ -15,5 +15,8 @@
         default = vendor.kernel;
       };
       checks.${system} = import ./tests { inherit pkgs nixpkgs vendor; };
+      devShells.${system}.update = pkgs.mkShellNoCC {
+        packages = with pkgs; [ curl gnupg libarchive python3 zstd ];
+      };
     };
 }

@@ -1,7 +1,8 @@
-"""Extract the detached CMS signature from a signed, decompressed Linux module."""
+"""Split a signed, decompressed Linux module into its payload and detached CMS signature."""
 
 import struct
 import sys
+from pathlib import Path
 
 
 magic = b"~Module signature appended~\n"
@@ -16,4 +17,6 @@ _, _, identifier, signer_len, key_id_len, padding, size = trailer.unpack_from(mo
 if identifier != 2 or signer_len or key_id_len or any(padding) or not 0 < size < offset:
     raise SystemExit("Invalid PKCS#7 module signature trailer")
 
-sys.stdout.buffer.write(module[offset - size : offset])
+content, signature = map(Path, sys.argv[1:])
+content.write_bytes(module[:offset - size])
+signature.write_bytes(module[offset - size:offset])

@@ -1,5 +1,6 @@
 { pkgs, nixpkgs, vendor }:
 let
+  sources = builtins.fromJSON (builtins.readFile ../packages/sources.json);
   evaluate = includeModule: extra: (nixpkgs.lib.nixosSystem {
     system = pkgs.stdenv.hostPlatform.system;
     modules = pkgs.lib.optionals includeModule [ ../modules ../modules/update.nix ] ++ [
@@ -47,16 +48,19 @@ in
     assert updater.systemd.services.eac-nix-update.serviceConfig.Type == "exec";
     assert !(updater.systemd.sockets ? easyanticheat_eos);
     assert !(updater.system.build ? eacEspTool);
-    assert amd.boot.kernelPackages.kernel.modDirVersion == "7.3.7-2-cachyos-eac";
+    assert amd.boot.kernelPackages.kernel.modDirVersion == sources.release;
     assert amd.systemd.sockets ? easyanticheat_eos;
-    assert nvidia.hardware.nvidia.package.version == "620.85.02";
+    assert nvidia.hardware.nvidia.package.version == sources.driverVersion;
     assert nvidia.hardware.nvidia.package.open == vendor.nvidiaModules;
     assert builtins.deepSeq [
       disabled.system.build.toplevel.drvPath
       amd.system.build.toplevel.drvPath
       nvidia.system.build.toplevel.drvPath
     ] true;
-    pkgs.runCommand "eac-nix-module-check" { } "touch $out";
+    pkgs.runCommand "eac-nix-module-check" { } ''
+      test -x ${updater.systemd.services.eac-nix-update.serviceConfig.ExecStart}
+      touch "$out"
+    '';
   esp-tool = amd.system.build.eacEspTool;
   esp-lifecycle = pkgs.runCommand "eac-nix-esp-lifecycle" {
     nativeBuildInputs = with pkgs; [ bash coreutils diffutils gnused util-linux sbsigntool ];
@@ -82,6 +86,11 @@ in
     grep -F ${second}/init esp/loader/entries/eac-nix-gaming.conf
     cmp ${second}/kernel "esp/EFI/eac-nix/$(basename ${second})/linux.efi"
     cmp "$EAC_NIX_LOADER" esp/EFI/eac-nix/systemd-bootx64.efi
+    touch -t 200001010000 esp/loader/entries/eac-nix-gaming.conf esp/EFI/eac-nix/systemd-bootx64.efi
+    bash -euo pipefail esp-tool install esp ${second}
+    test "$(stat -c %Y esp/loader/entries/eac-nix-gaming.conf)" = 946684800
+    test "$(stat -c %Y esp/EFI/eac-nix/systemd-bootx64.efi)" = 946684800
+    grep -F ${first}/init esp/loader/entries/eac-nix-previous.conf
     bash -euo pipefail esp-tool status esp
     bash -euo pipefail esp-tool remove esp
     bash -euo pipefail esp-tool remove esp

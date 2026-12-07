@@ -42,33 +42,53 @@ case "$operation" in
     sbverify --cert "$EAC_NIX_CERT" "$EAC_NIX_LOADER"
 
     generation=$(basename "$system")
+    entry_content=$(printf 'title EAC Gaming\nlinux /EFI/eac-nix/%s/linux.efi\ninitrd /EFI/eac-nix/%s/initrd\noptions init=%s/init %s' \
+      "$generation" "$generation" "$system" "$params")
+    if [[ $(readlink "$roots/$generation" || true) == "$system" ]] &&
+      cmp -s -- "$entry" <(printf '%s\n' "$entry_content") &&
+      cmp -s -- "$system/kernel" "$assets/$generation/linux.efi" &&
+      cmp -s -- "$system/initrd" "$assets/$generation/initrd" &&
+      cmp -s -- "$EAC_NIX_LOADER" "$assets/systemd-bootx64.efi"; then
+      exit 0
+    fi
+
     mkdir -p "$roots" "$assets/$generation" "$(dirname "$entry")"
-    ln -sfn "$system" "$roots/$generation"
+    if [[ $(readlink "$roots/$generation" || true) != "$system" ]]; then
+      ln -sfn "$system" "$roots/$generation"
+    fi
     for pair in kernel:linux.efi initrd:initrd; do
       src="$system/${pair%:*}"
       dest="$assets/$generation/${pair#*:}"
       if ! cmp -s -- "$src" "$dest"; then
         install -m644 -- "$src" "$dest.tmp"
+        cmp -- "$src" "$dest.tmp"
         mv -fT -- "$dest.tmp" "$dest"
       fi
     done
-    loader_tmp=$(mktemp "$assets/.loader.XXXXXXXX")
     entry_tmp=$(mktemp "$(dirname "$entry")/.eac-nix.XXXXXXXX")
+    loader_tmp=
     previous_tmp=
-    trap 'rm -f -- "$loader_tmp" "$entry_tmp" ${previous_tmp:+"$previous_tmp"}' EXIT
-    cat "$EAC_NIX_LOADER" > "$loader_tmp"
-    sbverify --cert "$EAC_NIX_CERT" "$loader_tmp"
-    mv -fT -- "$loader_tmp" "$assets/systemd-bootx64.efi"
-    printf 'title EAC Gaming\nlinux /EFI/eac-nix/%s/linux.efi\ninitrd /EFI/eac-nix/%s/initrd\noptions init=%s/init %s\n' \
-      "$generation" "$generation" "$system" "$params" > "$entry_tmp"
+    trap 'rm -f -- "$entry_tmp" ${loader_tmp:+"$loader_tmp"} ${previous_tmp:+"$previous_tmp"}' EXIT
+    if ! cmp -s -- "$EAC_NIX_LOADER" "$assets/systemd-bootx64.efi"; then
+      loader_tmp=$(mktemp "$assets/.loader.XXXXXXXX")
+      cat "$EAC_NIX_LOADER" > "$loader_tmp"
+      sbverify --cert "$EAC_NIX_CERT" "$loader_tmp"
+    fi
+    printf '%s\n' "$entry_content" > "$entry_tmp"
     if [[ -f $entry ]]; then
       old_kernel=$(sed -n 's|^linux /EFI/eac-nix/\([a-zA-Z0-9._+-]*\)/linux\.efi$|\1|p' "$entry")
       if [[ $old_kernel =~ ^[a-z0-9]{32}-[a-zA-Z0-9._+-]+$ && $old_kernel != "$generation" && -f $assets/$old_kernel/initrd ]] &&
         sbverify --cert "$EAC_NIX_CERT" "$assets/$old_kernel/linux.efi"; then
         previous_tmp=$(mktemp "$(dirname "$entry")/.eac-nix.XXXXXXXX")
         sed '1s/^title EAC Gaming$/title EAC Gaming (previous)/' "$entry" > "$previous_tmp"
-        mv -fT -- "$previous_tmp" "$previous"
       fi
+    fi
+    sync -f "$esp"
+    if [[ -n $loader_tmp ]]; then
+      mv -fT -- "$loader_tmp" "$assets/systemd-bootx64.efi"
+    fi
+    if [[ -n $previous_tmp ]]; then
+      mv -fT -- "$previous_tmp" "$previous"
     fi
     sync -f "$esp"
     mv -fT -- "$entry_tmp" "$entry"

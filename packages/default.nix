@@ -1,7 +1,8 @@
 { pkgs, lib }:
 let
-  sources = import ./sources.nix;
+  sources = builtins.fromJSON (builtins.readFile ./sources.json);
   inherit (sources) release driverVersion;
+  version = lib.head (lib.splitString "-" release);
   fetch = name: suffix: hash: pkgs.fetchurl {
     name = name + suffix;
     urls = [
@@ -39,7 +40,7 @@ let
   loaderImage = "${archives.boot}/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed";
   entries = lib.filter (line: line != "") (lib.splitString "\n" (builtins.readFile ./kernel-features.txt));
   features = builtins.listToAttrs (map (line:
-    let fields = lib.splitString "=" line;
+    let fields = builtins.match "([^=]+)=(.*)" line;
     in lib.nameValuePair (builtins.elemAt fields 0) (builtins.elemAt fields 1)
   ) entries);
   kernelConfig = rec {
@@ -55,20 +56,22 @@ let
     assert lib.assertMsg (kernelPatches == [ ] && randstructSeed == "")
       "eac-nix uses an immutable vendor kernel and does not support kernel patches or a randstruct seed.";
     pkgs.runCommand "linux-cachyos-eac-${release}" {
-      nativeBuildInputs = [ pkgs.sbsigntool pkgs.kmod ];
+      nativeBuildInputs = with pkgs; [ sbsigntool kmod python3 zstd ];
       passthru = {
         features = features // { ia32Emulation = kernelConfig.isYes "IA32_EMULATION"; };
-        version = "7.3.7";
+        inherit version;
         modDirVersion = release;
         buildDTBs = false;
         target = "bzImage";
         configfile = pkgs.writeText "cachyos-eac-kernel-config" (lib.concatMapStrings (line: "CONFIG_${line}\n") entries);
         config = kernelConfig;
-        kernelOlder = lib.versionOlder "7.3.7";
-        kernelAtLeast = lib.versionAtLeast "7.3.7";
+        kernelOlder = lib.versionOlder version;
+        kernelAtLeast = lib.versionAtLeast version;
       };
     } ''
       ${verifyPe kernelImage}
+      python3 ${../scripts/kernel_image.py} config ${kernelImage} > features
+      cmp features ${./kernel-features.txt}
       install -Dm644 ${kernelImage} "$out/bzImage"
       mkdir -p "$out/lib/modules"
       cp -r ${archives.kernel}/${moduleDir} "$out/lib/modules/${release}"
@@ -80,19 +83,24 @@ let
   nvidiaModules = pkgs.runCommand "cachyos-eac-nvidia-open-${driverVersion}" {
     nativeBuildInputs = with pkgs; [ kmod openssl python3 zstd ];
   } ''
+    python3 ${../scripts/kernel_image.py} certificate ${kernel}/bzImage > module-cert.der
+    openssl x509 -inform DER -in module-cert.der -out module-cert.pem
     mkdir -p "$out/lib/modules/${release}"
     cp -r ${archives.nvidia}/${moduleDir}/extramodules "$out/lib/modules/${release}/"
-    for module in "$out/lib/modules/${release}/extramodules/"*.ko.zst; do
+    modules="$out/lib/modules/${release}/extramodules"
+    for name in nvidia nvidia-drm nvidia-modeset nvidia-uvm nvidia-peermem; do
+      test -f "$modules/$name.ko.zst"
+    done
+    in_tree_module=$(find "${kernel}/lib/modules/${release}/kernel" -name '*.ko.zst' -print -quit)
+    kernel_vermagic=$(modinfo -F vermagic "$in_tree_module")
+    test "''${kernel_vermagic%% *}" = "${release}"
+    for module in "$modules/"*.ko.zst; do
       test "$(modinfo -F version "$module")" = "${driverVersion}"
-      vermagic=$(modinfo -F vermagic "$module")
-      test "''${vermagic%% *}" = "${release}"
-      zstd -dc -- "$module" | python3 ${../scripts/module-signature.py} > signature.der
-      serial=$(openssl cms -cmsout -print -inform DER -in signature.der \
-        | sed -n 's/^[[:space:]]*serialNumber: 0x//p')
-      if [ "$serial" != "${lib.replaceStrings [ ":" ] [ "" ] sources.moduleKey}" ]; then
-        printf 'Unexpected signing certificate serial in %s: %s\n' "$module" "$serial" >&2
-        exit 1
-      fi
+      test "$(modinfo -F vermagic "$module")" = "$kernel_vermagic"
+      zstd -dc -- "$module" | python3 ${../scripts/module-signature.py} module.ko signature.der
+      # Use the verified kernel's built-in signing certificate as the trust anchor.
+      openssl cms -verify -binary -inform DER -in signature.der -content module.ko \
+        -certfile module-cert.pem -nointern -noverify -out /dev/null
     done
   '';
   # These external modules are already trusted by the vendor kernel.

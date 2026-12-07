@@ -2,7 +2,7 @@
 let
   cfg = config.programs.eac-nix.update;
   esp = config.boot.loader.efi.efiSysMountPoint;
-  target = "path:${toString cfg.flake}#nixosConfigurations.${cfg.configuration}.config.system.build";
+  target = "path:${toString cfg.flake}#nixosConfigurations.${cfg.configuration}.config.system.build.toplevel";
   update = pkgs.writeShellApplication {
     name = "eac-nix-update";
     runtimeInputs = [ pkgs.coreutils config.nix.package ];
@@ -10,10 +10,8 @@ let
       work=$(mktemp -d)
       trap 'rm -rf -- "$work"' EXIT
       nix build --no-update-lock-file --max-jobs 1 --cores 2 \
-        --out-link "$work/system" ${lib.escapeShellArg "${target}.toplevel"}
-      nix build --no-update-lock-file --max-jobs 1 --cores 2 \
-        --out-link "$work/tool" ${lib.escapeShellArg "${target}.eacEspTool"}
-      "$work/tool/bin/eac-nix-esp" install ${lib.escapeShellArg esp} "$work/system"
+        --out-link "$work/system" ${lib.escapeShellArg target}
+      "$work/system/eac-nix-esp" install ${lib.escapeShellArg esp} "$work/system"
     '';
   };
   bootNext = pkgs.writeShellApplication {

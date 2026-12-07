@@ -45,6 +45,9 @@ in
       ];
       security.lsm = lib.mkForce [ "landlock" "lockdown" "yama" "integrity" "bpf" ];
       system.build.eacEspTool = vendor.espTool;
+      system.systemBuilderCommands = ''
+        ln -s ${lib.getExe config.system.build.eacEspTool} "$out/eac-nix-esp"
+      '';
       system.build.installBootLoader = lib.mkForce (pkgs.writeShellScript "manual-eac-deployment" ''
         echo "Deploy this EAC closure using eac-nix-esp from the normal system." >&2
         exit 1

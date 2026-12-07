@@ -1,0 +1,107 @@
+name: Update CachyOS EAC
+
+on:
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cachyos-eac-update
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.candidate.outputs.digest }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - name: Discover and verify CachyOS packages
+        run: nix develop path:.#update --no-update-lock-file --command python3 -B scripts/update-cachyos.py
+      - name: Test the candidate
+        id: candidate
+        shell: bash
+        run: |
+          files=(packages/sources.json packages/kernel-features.txt)
+          if git diff --quiet -- "${files[@]}"; then
+            exit 0
+          fi
+          git diff --check
+          nix flake check path:. --no-update-lock-file --max-jobs 1 --cores 2
+          digest=$(sha256sum "${files[@]}" | sha256sum | cut -d ' ' -f 1)
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.candidate.outputs.digest != ''
+        with:
+          name: verified-cachyos-pins
+          path: |
+            packages/sources.json
+            packages/kernel-features.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.digest != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-cachyos-pins
+          path: packages
+      - name: Open a pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          files=(packages/sources.json packages/kernel-features.txt)
+          digest=$(sha256sum "${files[@]}" | sha256sum | cut -d ' ' -f 1)
+          test "$digest" = "$EXPECTED_DIGEST"
+          git diff --check
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          base_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BASE" --jq .object.sha)
+          if [[ $base_tip != "$GITHUB_SHA" ]]; then
+            echo "The default branch changed during verification. Re-run the workflow."
+            exit 1
+          fi
+
+          branch="automation/cachyos-eac-$digest"
+          pr=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=all -f base="$BASE" -f head="${GITHUB_REPOSITORY_OWNER}:$branch" --jq '.[0].number // empty')
+          if [[ -n $pr ]]; then
+            exit 0
+          fi
+
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'chore: update signed CachyOS EAC packages' -- "${files[@]}"
+          auth_git=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
+          remote_ref="refs/heads/$branch"
+          existing=$("${auth_git[@]}" ls-remote origin "$remote_ref")
+          if [[ -n $existing ]]; then
+            "${auth_git[@]}" fetch --no-tags origin "$remote_ref"
+            git diff --exit-code HEAD FETCH_HEAD
+          else
+            "${auth_git[@]}" push origin "HEAD:$remote_ref"
+          fi
+          gh pr create --base "$BASE" --head "$branch" \
+            --title 'Update signed CachyOS EAC packages' \
+            --body 'Updated the pins and kernel configuration from the signed CachyOS repository. Package, boot signature and NVIDIA compatibility checks passed in the update workflow.'
