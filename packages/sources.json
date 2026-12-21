@@ -1,23 +1,23 @@
 {
-  "release": "7.3.7-3-cachyos-eac",
+  "release": "7.3.9-1-cachyos-eac",
   "driverVersion": "620.85.02",
   "driverHash": "7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534",
   "caFingerprint": "2D:EC:B6:43:0E:3A:D1:22:1A:4E:6F:D3:20:00:29:7F:13:BE:51:DC:76:AB:76:F4:1F:26:FE:44:C5:E8:36:AD",
   "archives": {
     "kernel": {
-      "name": "linux-cachyos-eac-7.3.7-3-x86_64",
-      "hash": "1f016955f3064d6d2e8bc29260feb6a6cee15c05cea8656a935b7590d34d4cc3",
-      "signatureHash": "60fb77de8912e1a8de7565097379bbfaba851abba1668f651bc6cc9d08f79b2f"
+      "name": "linux-cachyos-eac-7.3.9-1-x86_64",
+      "hash": "25a8218e41ae5ce4d1cd1cc3e86bec1e3da61086f111ff2e753341b940718c7b",
+      "signatureHash": "1aa77efffaba0ce53bc0ea5e0fdd9d70c65168c9e3b0c7c96cbb836f07de5dbb"
     },
     "nvidia": {
-      "name": "linux-cachyos-eac-nvidia-open-7.3.7-3-x86_64",
-      "hash": "dff979a7d0160b7b659ce5b6c50de987b717b0067e6463ce4f193fda172a8df0",
-      "signatureHash": "5c50183280a355b40939cab491aa766724061314f59420d3fedfdb47424aeb74"
+      "name": "linux-cachyos-eac-nvidia-open-7.3.9-1-x86_64",
+      "hash": "77191a40249fa4d0441076c9fc9aa922f7fc0daba7f2553ccb65c5f2199e494c",
+      "signatureHash": "f8b23ad843acda22f2d510f5b0d5583ad97ca66d59f4f149c5fdd1381a78be7c"
     },
     "boot": {
-      "name": "systemd-boot-cachyos-signed-262.2_1-1-x86_64",
-      "hash": "5553a8bf9a99c9d92414414e9914fb035608aebf009c379af0d367257aadfca6",
-      "signatureHash": "3ff0a93582f6fc8addf31c83b0fdd780a9a361d9c56dab183af4ee9b33a503fa"
+      "name": "systemd-boot-cachyos-signed-262.3_1-1-x86_64",
+      "hash": "c06c6aae9874b9e8fd8768633cc595c5586eba4e1ec81a0884391852a81ceaa4",
+      "signatureHash": "e5788f0f39995786eb1e740af2e9f84954fcbb9e3e06eed710c5ec1bb80f8e4d"
     },
     "ca": {
       "name": "cachyos-eac-signing-key-1-2-any",
